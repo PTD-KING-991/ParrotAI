@@ -51,7 +51,7 @@ PARROT.ai uses a **Split Browser Proxy Automation Architecture**. Instead of dir
 ## 🛠️ Technology Stack
 
 *   **Backend:** Python, FastAPI, Uvicorn
-*   **Browser Control:** DrissionPage (bypasses Cloudflare bot checks by driving a real Chrome browser)
+*   **Browser Control:** DrissionPage and Chrome, with optional noVNC access for manual verification on headless Linux hosts
 *   **Frontend:** HTML5, Vanilla CSS3 (Obsidian Mint theme), Vanilla JavaScript (ES6)
 *   **Storage:** Browser Local Storage (keeps history lists persistent without a database)
 
@@ -74,12 +74,36 @@ PARROT.ai uses a **Split Browser Proxy Automation Architecture**. Instead of dir
     ```bash
     python -u app.py
     ```
+    The server uses port `8000` by default. Set `PORT` to override it.
 4.  Open your web browser and navigate to:
     ```
-    http://127.0.0.1:8000
+    http://localhost:8000
     ```
 
 Once the loading overlay disappears (which means the background Chrome tab has successfully warmed up), you are ready to generate images!
+
+### Manual verification in Codespaces or headless Linux
+
+Install the virtual-display and noVNC tools:
+
+```bash
+sudo apt-get install -y xvfb x11vnc novnc websockify
+```
+
+On headless Linux, the app starts a virtual desktop and exposes its noVNC browser on port `6080`. Forward port `6080` in VS Code/Codespaces and keep it **Private**; it provides keyboard and mouse control of the browser. Click **Open verification browser** in the app, complete any provider prompt, then retry image creation.
+
+## Deploy from GitHub to Railway
+
+The repository includes a Dockerfile and Railway configuration. To deploy it by providing the repository:
+
+1. Push the project to a GitHub repository accessible to your Railway account.
+2. In Railway, create a project and choose **Deploy from GitHub repo**.
+3. Connect GitHub if prompted, then select the ParrotAI repository. Railway builds the repository's Dockerfile and assigns the service's public URL.
+4. In the service's **Settings → Networking**, generate a domain if Railway has not generated one automatically.
+
+No fixed `PORT` variable is needed; the container binds to Railway's assigned port. The same app can be run in Codespaces with `python -u app.py`, where it defaults to port `8000`; forward port `8000` to open the dashboard.
+
+Railway runs Chrome headlessly and does not expose the noVNC verification desktop. The image provider may reject requests from hosted environments, and deployment cannot bypass provider verification. Generated files under `gens/` are not included in the Docker image; Railway's filesystem is ephemeral, so attach a persistent volume at `/app/gens` if generated images need to survive redeployments.
 
 ---
 
