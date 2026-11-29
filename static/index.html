@@ -20,7 +20,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     
     <!-- Custom Style Sheet -->
-    <link rel="stylesheet" href="/static/style.css?v=16">
+    <link rel="stylesheet" href="/static/style.css?v=17">
 </head>
 <body>
     <!-- Startup Synchronizer Overlay -->
@@ -159,6 +159,16 @@
                             </div>
                         </div>
                     </form>
+
+                    <div id="browserVerificationNotice" class="engine-notice-banner" role="status" aria-live="polite" hidden>
+                        <i class="fa-solid fa-circle-info"></i>
+                        <div class="engine-notice-content">
+                            <span id="browserVerificationStatus"></span>
+                            <button type="button" id="browserVerificationBtn" class="utility-text-btn" hidden>
+                                <i class="fa-solid fa-arrow-up-right-from-square"></i> Open verification browser
+                            </button>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Right Panel: History Gallery -->
@@ -299,10 +309,7 @@
                             <div class="engine-notice-banner">
                                 <i class="fa-solid fa-circle-info"></i>
                                 <div class="engine-notice-content">
-                                    <span>The browser runs in the background. If the image provider asks for verification, complete it in the remote browser.</span>
-                                    <button type="button" id="browserVerificationBtn" class="utility-text-btn" hidden>
-                                        <i class="fa-solid fa-arrow-up-right-from-square"></i> Open verification browser
-                                    </button>
+                                    <span>For provider verification, use the browser link on the home screen.</span>
                                 </div>
                             </div>
                         </div>
@@ -419,6 +426,6 @@
         </div>
     </div>
 
-    <script src="/static/app.js?v=16"></script>
+    <script src="/static/app.js?v=17"></script>
 </body>
 </html>

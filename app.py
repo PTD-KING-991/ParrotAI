@@ -62,13 +62,17 @@ def stop_remote_desktop():
     remote_desktop_active = False
 
 def start_remote_desktop():
-    global remote_desktop_active, remote_desktop_railway_protected
+    global remote_desktop_active, remote_desktop_error, remote_desktop_railway_protected
     if os.name == 'nt' or os.environ.get("DISPLAY"):
         return False
     is_railway = bool(os.environ.get("RAILWAY_ENVIRONMENT") or os.environ.get("RAILWAY_PROJECT_ID"))
     enable_remote_desktop = os.environ.get("PARROT_ENABLE_REMOTE_DESKTOP", "").lower() in {"1", "true", "yes"}
     if is_railway and not enable_remote_desktop:
-        print("[REMOTE-DESKTOP] Skipping noVNC startup on Railway; browser will run headlessly.")
+        remote_desktop_error = (
+            "Set PARROT_ENABLE_REMOTE_DESKTOP=true and PARROT_REMOTE_DESKTOP_PASSWORD "
+            "(at least 20 characters) in Railway Variables."
+        )
+        print("[REMOTE-DESKTOP] Remote verification is disabled; configure the Railway variables to enable it.")
         return False
     if is_railway:
         password = os.environ.get("PARROT_REMOTE_DESKTOP_PASSWORD", "")

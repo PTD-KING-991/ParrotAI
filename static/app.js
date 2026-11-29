@@ -1051,6 +1051,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const startupOverlay = document.getElementById("startupOverlay");
     const startupStatusText = document.getElementById("startupStatusText");
     const browserVerificationBtn = document.getElementById("browserVerificationBtn");
+    const browserVerificationNotice = document.getElementById("browserVerificationNotice");
+    const browserVerificationStatus = document.getElementById("browserVerificationStatus");
     let browserVerificationUrl = null;
 
     if (browserVerificationBtn) {
@@ -1081,9 +1083,19 @@ document.addEventListener("DOMContentLoaded", () => {
             const response = await fetch("/api/status");
             if (response.ok) {
                 const data = await response.json();
+                const verificationAvailable = Boolean(data.remote_verification_available);
+                const verificationError = data.remote_verification_error;
                 if (browserVerificationBtn) {
-                    browserVerificationBtn.hidden = !data.remote_verification_available;
+                    browserVerificationBtn.hidden = !verificationAvailable;
                     browserVerificationUrl = data.remote_verification_url || null;
+                }
+                if (browserVerificationNotice) {
+                    browserVerificationNotice.hidden = !verificationAvailable && !verificationError;
+                }
+                if (browserVerificationStatus) {
+                    browserVerificationStatus.textContent = verificationAvailable
+                        ? "If the image provider requests verification, complete it in the remote browser, then retry."
+                        : verificationError || "";
                 }
                 if (data.ready) {
                     startupOverlay.classList.remove("active");
