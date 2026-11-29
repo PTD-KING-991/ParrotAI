@@ -1051,9 +1051,15 @@ document.addEventListener("DOMContentLoaded", () => {
     const startupOverlay = document.getElementById("startupOverlay");
     const startupStatusText = document.getElementById("startupStatusText");
     const browserVerificationBtn = document.getElementById("browserVerificationBtn");
+    let browserVerificationUrl = null;
 
     if (browserVerificationBtn) {
         browserVerificationBtn.addEventListener("click", () => {
+            if (browserVerificationUrl) {
+                window.open(new URL(browserVerificationUrl, window.location.origin), "_blank", "noopener,noreferrer");
+                return;
+            }
+
             const verificationUrl = new URL(window.location.href);
             const codespacesHost = verificationUrl.hostname.match(/^(.*)-\d+(\.app\.github\.dev)$/);
             if (codespacesHost) {
@@ -1077,6 +1083,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 const data = await response.json();
                 if (browserVerificationBtn) {
                     browserVerificationBtn.hidden = !data.remote_verification_available;
+                    browserVerificationUrl = data.remote_verification_url || null;
                 }
                 if (data.ready) {
                     startupOverlay.classList.remove("active");

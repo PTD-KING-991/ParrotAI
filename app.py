@@ -11,12 +11,19 @@ import base64
 import threading
 import urllib.request
 import shutil
+import asyncio
+import hashlib
+import hmac
+import secrets
 from typing import Optional, Dict, Any, List
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, FileResponse, StreamingResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.websockets import WebSocketState
+import websockets
 import socket
 
 def is_internet_available() -> bool:
@@ -37,6 +44,9 @@ _cleaned_up = False
 remote_desktop_processes = []
 remote_desktop_active = False
 remote_desktop_error = None
+remote_desktop_railway_protected = False
+novnc_dir = "/usr/share/novnc"
+verification_auth = HTTPBasic(auto_error=False)
 
 def stop_remote_desktop():
     global remote_desktop_active
@@ -52,19 +62,25 @@ def stop_remote_desktop():
     remote_desktop_active = False
 
 def start_remote_desktop():
-    global remote_desktop_active
+    global remote_desktop_active, remote_desktop_railway_protected
     if os.name == 'nt' or os.environ.get("DISPLAY"):
         return False
-    if os.environ.get("RAILWAY_ENVIRONMENT") or os.environ.get("RAILWAY_PROJECT_ID"):
+    is_railway = bool(os.environ.get("RAILWAY_ENVIRONMENT") or os.environ.get("RAILWAY_PROJECT_ID"))
+    enable_remote_desktop = os.environ.get("PARROT_ENABLE_REMOTE_DESKTOP", "").lower() in {"1", "true", "yes"}
+    if is_railway and not enable_remote_desktop:
         print("[REMOTE-DESKTOP] Skipping noVNC startup on Railway; browser will run headlessly.")
         return False
+    if is_railway:
+        password = os.environ.get("PARROT_REMOTE_DESKTOP_PASSWORD", "")
+        if len(password) < 20:
+            raise RuntimeError("Set PARROT_REMOTE_DESKTOP_PASSWORD to a secret of at least 20 characters.")
+        remote_desktop_railway_protected = True
 
     commands = {
         "Xvfb": shutil.which("Xvfb"),
         "x11vnc": shutil.which("x11vnc"),
         "websockify": shutil.which("websockify"),
     }
-    novnc_dir = "/usr/share/novnc"
     missing = [name for name, path in commands.items() if not path]
     if not os.path.isfile(os.path.join(novnc_dir, "vnc.html")):
         missing.append("novnc")
@@ -77,6 +93,17 @@ def start_remote_desktop():
     display_number = display[1:].split(".", 1)[0]
     display_socket = f"/tmp/.X11-unix/X{display_number}"
     started = []
+
+    def wait_for_listener(process, port, label):
+        for _ in range(50):
+            if process.poll() is not None:
+                raise RuntimeError(f"{label} exited with code {process.returncode}.")
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                    return
+            except OSError:
+                time.sleep(0.1)
+        raise RuntimeError(f"Timed out waiting for {label} on port {port}.")
 
     try:
         xvfb = subprocess.Popen(
@@ -101,9 +128,7 @@ def start_remote_desktop():
             stdout=subprocess.DEVNULL,
         )
         started.append(x11vnc)
-        time.sleep(0.25)
-        if x11vnc.poll() is not None:
-            raise RuntimeError(f"x11vnc exited with code {x11vnc.returncode}.")
+        wait_for_listener(x11vnc, 5900, "x11vnc")
 
         websockify = subprocess.Popen(
             [
@@ -113,14 +138,15 @@ def start_remote_desktop():
             stdout=subprocess.DEVNULL,
         )
         started.append(websockify)
-        time.sleep(0.25)
-        if websockify.poll() is not None:
-            raise RuntimeError(f"websockify exited with code {websockify.returncode}.")
+        wait_for_listener(websockify, 6080, "websockify")
 
         os.environ["DISPLAY"] = display
         remote_desktop_processes.extend(started)
         remote_desktop_active = True
-        print("[REMOTE-DESKTOP] noVNC is listening on loopback port 6080; keep its forwarded port private.")
+        if remote_desktop_railway_protected:
+            print("[REMOTE-DESKTOP] Protected Railway verification desktop is ready.")
+        else:
+            print("[REMOTE-DESKTOP] noVNC is listening on loopback port 6080; keep its forwarded port private.")
         return True
     except Exception:
         for process in reversed(started):
@@ -1184,13 +1210,127 @@ def get_browser_status():
         "error": pool_error,
         "remote_verification_available": remote_desktop_active,
         "remote_verification_error": remote_desktop_error,
+        "remote_verification_url": (
+            "/verification/vnc.html?autoconnect=1&resize=scale&path=verification/ws"
+            if remote_desktop_active and remote_desktop_railway_protected
+            else None
+        ),
     }
+
+
+def is_valid_verification_cookie(value: Optional[str]) -> bool:
+    if not value or not remote_desktop_railway_protected:
+        return False
+    try:
+        expiry_text, signature = value.split(".", 1)
+        expiry = int(expiry_text)
+    except (ValueError, TypeError):
+        return False
+
+    password = os.environ.get("PARROT_REMOTE_DESKTOP_PASSWORD", "")
+    if expiry < time.time() or expiry > time.time() + 3600:
+        return False
+    expected = hmac.new(password.encode(), expiry_text.encode(), hashlib.sha256).hexdigest()
+    return secrets.compare_digest(signature, expected)
+
+
+@app.get("/verification/vnc.html")
+def verification_desktop(credentials: Optional[HTTPBasicCredentials] = Depends(verification_auth)):
+    if not remote_desktop_active or not remote_desktop_railway_protected:
+        raise HTTPException(status_code=404, detail="Remote verification is not enabled.")
+
+    expected_password = os.environ.get("PARROT_REMOTE_DESKTOP_PASSWORD", "")
+    valid_credentials = (
+        credentials is not None
+        and secrets.compare_digest(credentials.username, "parrot")
+        and secrets.compare_digest(credentials.password, expected_password)
+    )
+    if not valid_credentials:
+        raise HTTPException(
+            status_code=401,
+            detail="Enter the remote verification credentials.",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+
+    expiry = str(int(time.time()) + 3600)
+    signature = hmac.new(expected_password.encode(), expiry.encode(), hashlib.sha256).hexdigest()
+    response = FileResponse(os.path.join(novnc_dir, "vnc.html"))
+    response.headers["Cache-Control"] = "no-store"
+    response.set_cookie(
+        "parrot_verification",
+        f"{expiry}.{signature}",
+        max_age=3600,
+        path="/verification",
+        secure=True,
+        httponly=True,
+        samesite="strict",
+    )
+    return response
+
+
+@app.websocket("/verification/ws")
+async def verification_websocket(browser: WebSocket):
+    if not is_valid_verification_cookie(browser.cookies.get("parrot_verification")):
+        await browser.close(code=1008)
+        return
+
+    subprotocols = browser.scope.get("subprotocols") or None
+    try:
+        async with websockets.connect(
+            "ws://127.0.0.1:6080/websockify",
+            subprotocols=subprotocols,
+            open_timeout=10,
+            close_timeout=2,
+        ) as remote:
+            await browser.accept(subprotocol=remote.subprotocol)
+
+            async def browser_to_vnc():
+                while True:
+                    message = await browser.receive()
+                    if message["type"] == "websocket.disconnect":
+                        return
+                    if message.get("bytes") is not None:
+                        await remote.send(message["bytes"])
+                    elif message.get("text") is not None:
+                        await remote.send(message["text"])
+
+            async def vnc_to_browser():
+                async for message in remote:
+                    if isinstance(message, bytes):
+                        await browser.send_bytes(message)
+                    else:
+                        await browser.send_text(message)
+
+            relays = [
+                asyncio.create_task(browser_to_vnc()),
+                asyncio.create_task(vnc_to_browser()),
+            ]
+            done, pending = await asyncio.wait(relays, return_when=asyncio.FIRST_COMPLETED)
+            for task in pending:
+                task.cancel()
+            results = await asyncio.gather(*done, *pending, return_exceptions=True)
+            for result in results:
+                if isinstance(result, Exception) and not isinstance(result, asyncio.CancelledError):
+                    print("[REMOTE-DESKTOP] WebSocket relay ended:", result)
+    except Exception as error:
+        print("[REMOTE-DESKTOP] WebSocket connection failed:", error)
+        if browser.application_state == WebSocketState.CONNECTED:
+            await browser.close(code=1011)
 
 
 # 5. Host Frontend UI Static Files
 static_dir = os.path.join(os.path.dirname(__file__), "static")
 if not os.path.exists(static_dir):
     os.makedirs(static_dir)
+
+for asset_dir in ("app", "core", "vendor"):
+    asset_path = os.path.join(novnc_dir, asset_dir)
+    if os.path.isdir(asset_path):
+        app.mount(
+            f"/verification/{asset_dir}",
+            StaticFiles(directory=asset_path),
+            name=f"verification-{asset_dir}",
+        )
 
 app.mount("/static", StaticFiles(directory=static_dir), name="static")
 

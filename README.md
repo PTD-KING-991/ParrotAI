@@ -103,7 +103,13 @@ The repository includes a Dockerfile and Railway configuration. To deploy it by 
 
 No fixed `PORT` variable is needed; the container binds to Railway's assigned port. The same app can be run in Codespaces with `python -u app.py`, where it defaults to port `8000`; forward port `8000` to open the dashboard.
 
-Railway runs Chrome headlessly and does not expose the noVNC verification desktop. The image provider may reject requests from hosted environments, and deployment cannot bypass provider verification. Generated files under `gens/` are not included in the Docker image; Railway's filesystem is ephemeral, so attach a persistent volume at `/app/gens` if generated images need to survive redeployments.
+By default, Railway runs Chrome headlessly. If the image provider requires human verification, you can optionally enable a protected remote desktop:
+
+1. In Railway **Variables**, set `PARROT_ENABLE_REMOTE_DESKTOP=true`.
+2. Set `PARROT_REMOTE_DESKTOP_PASSWORD` to a unique secret of at least 20 characters. Do not commit or share this password.
+3. Redeploy. In PARROT.ai, click **Open verification browser** and sign in with username `parrot` and the password you set. Complete the provider's challenge, then retry image creation.
+
+The remote desktop is proxied through the Railway app and requires HTTP Basic authentication plus a signed, short-lived cookie; the VNC and noVNC ports remain private. Provider verification may still reject Railway traffic, and this feature does not bypass provider checks. Generated files under `gens/` are not included in the Docker image; Railway's filesystem is ephemeral, so attach a persistent volume at `/app/gens` if generated images need to survive redeployments.
 
 ---
 
