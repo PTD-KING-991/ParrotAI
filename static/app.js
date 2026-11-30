@@ -1064,14 +1064,20 @@ document.addEventListener("DOMContentLoaded", () => {
 
             const verificationUrl = new URL(window.location.href);
             const codespacesHost = verificationUrl.hostname.match(/^(.*)-\d+(\.app\.github\.dev)$/);
-            if (codespacesHost) {
+            if (verificationUrl.hostname.endsWith(".up.railway.app")) {
+                verificationUrl.port = "";
+                verificationUrl.pathname = "/verification/vnc.html";
+                verificationUrl.search = "?autoconnect=1&resize=scale&path=verification/ws";
+            } else if (codespacesHost) {
                 verificationUrl.hostname = `${codespacesHost[1]}-6080${codespacesHost[2]}`;
                 verificationUrl.port = "";
+                verificationUrl.pathname = "/vnc.html";
+                verificationUrl.search = "?autoconnect=1&resize=scale";
             } else {
                 verificationUrl.port = "6080";
+                verificationUrl.pathname = "/vnc.html";
+                verificationUrl.search = "?autoconnect=1&resize=scale";
             }
-            verificationUrl.pathname = "/vnc.html";
-            verificationUrl.search = "?autoconnect=1&resize=scale";
             verificationUrl.hash = "";
             window.open(verificationUrl.toString(), "_blank", "noopener,noreferrer");
         });

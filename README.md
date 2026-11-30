@@ -111,6 +111,10 @@ By default, Railway runs Chrome headlessly. If the image provider requires human
 
 The remote desktop is proxied through the Railway app and requires HTTP Basic authentication plus a signed, short-lived cookie; the VNC and noVNC ports remain private. Provider verification may still reject Railway traffic, and this feature does not bypass provider checks. Generated files under `gens/` are not included in the Docker image; Railway's filesystem is ephemeral, so attach a persistent volume at `/app/gens` if generated images need to survive redeployments.
 
+On Railway, do **not** open the app on port `6080` or add `:6080` to its public URL. That port is private by design. Open the app's normal HTTPS domain and click **Open verification browser**, or use the same domain at `/verification/vnc.html?autoconnect=1&resize=scale&path=verification/ws`. Enter username `parrot` and the password stored in `PARROT_REMOTE_DESKTOP_PASSWORD` when prompted.
+
+Railway supplies `PORT` automatically, but a GitHub-repository deploy does not create project-level variables or a public domain from `railway.json`. Generate the domain in the service's **Settings → Networking** if one is not already assigned, and configure the remote-desktop variables in **Variables**. Automatically provisioning those resources requires a Railway template or an authenticated Railway CLI/IaC apply; the repository alone cannot safely create or set Railway project secrets.
+
 ---
 
 ## 📂 Project Structure
