@@ -90,7 +90,9 @@ Install the virtual-display and noVNC tools:
 sudo apt-get install -y xvfb x11vnc novnc websockify
 ```
 
-On headless Linux, the app starts a virtual desktop and exposes its noVNC browser on port `6080`. Forward port `6080` in VS Code/Codespaces and keep it **Private**; it provides keyboard and mouse control of the browser. Click **Open verification browser** in the app, complete any provider prompt, then retry image creation.
+On headless Linux, the app starts a virtual desktop and exposes its noVNC browser on port `6080`. In Codespaces, start the app with `python -u app.py` and leave that terminal running. Forward both port `8000` (the dashboard) and port `6080` (the verification browser), and keep both ports **Private**. Open the dashboard while signed in to the GitHub account that owns the Codespace.
+
+When a provider requests verification, click **Open verification browser** in the dashboard, complete the provider's prompt in the remote browser, and retry image creation. If no verification button appears, check the dashboard's verification notice and confirm that port `6080` is forwarded and private. Some providers may reject hosted or automated browser sessions; PARROT.ai cannot override provider restrictions, so use a provider-supported session if verification continues to fail.
 
 ## Deploy from GitHub to Railway
 
@@ -101,7 +103,7 @@ The repository includes a Dockerfile and Railway configuration. To deploy it by 
 3. Connect GitHub if prompted, then select the ParrotAI repository. Railway builds the repository's Dockerfile and assigns the service's public URL.
 4. In the service's **Settings → Networking**, generate a domain if Railway has not generated one automatically.
 
-No fixed `PORT` variable is needed; the container binds to Railway's assigned port. The same app can be run in Codespaces with `python -u app.py`, where it defaults to port `8000`; forward port `8000` to open the dashboard.
+No fixed `PORT` variable is needed; the container binds to Railway's assigned port. The same app can be run in Codespaces with `python -u app.py`, where it defaults to port `8000`; keep the process running and forward port `8000` privately to open the dashboard. For provider verification in Codespaces, also forward port `6080` privately as described above.
 
 By default, Railway runs Chrome headlessly. If the image provider requires human verification, you can optionally enable a protected remote desktop:
 
