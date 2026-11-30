@@ -15,6 +15,7 @@ import asyncio
 import hashlib
 import hmac
 import secrets
+import tempfile
 from typing import Optional, Dict, Any, List
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
@@ -83,6 +84,7 @@ def start_remote_desktop():
     commands = {
         "Xvfb": shutil.which("Xvfb"),
         "x11vnc": shutil.which("x11vnc"),
+        "xdpyinfo": shutil.which("xdpyinfo"),
         "websockify": shutil.which("websockify"),
     }
     missing = [name for name, path in commands.items() if not path]
@@ -124,15 +126,49 @@ def start_remote_desktop():
         else:
             raise RuntimeError("Timed out waiting for the virtual display.")
 
-        x11vnc = subprocess.Popen(
-            [
-                commands["x11vnc"], "-display", display, "-localhost", "-forever",
-                "-shared", "-nopw", "-rfbport", "5900", "-quiet",
-            ],
-            stdout=subprocess.DEVNULL,
-        )
-        started.append(x11vnc)
-        wait_for_listener(x11vnc, 5900, "x11vnc")
+        display_error = ""
+        for _ in range(50):
+            if xvfb.poll() is not None:
+                raise RuntimeError(f"Xvfb exited with code {xvfb.returncode}.")
+            try:
+                result = subprocess.run(
+                    [commands["xdpyinfo"], "-display", display],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    timeout=0.5,
+                    check=False,
+                )
+                if result.returncode == 0:
+                    break
+                display_error = result.stderr.strip()
+            except subprocess.TimeoutExpired:
+                display_error = "X server did not respond before the timeout."
+            time.sleep(0.1)
+        else:
+            detail = f": {display_error}" if display_error else ""
+            raise RuntimeError(f"Timed out waiting for Xvfb to become ready{detail}")
+
+        x11vnc_log = tempfile.TemporaryFile(mode="w+t")
+        try:
+            x11vnc = subprocess.Popen(
+                [
+                    commands["x11vnc"], "-display", display, "-localhost", "-forever",
+                    "-shared", "-nopw", "-rfbport", "5900", "-quiet",
+                ],
+                stdout=x11vnc_log,
+                stderr=subprocess.STDOUT,
+            )
+            started.append(x11vnc)
+            wait_for_listener(x11vnc, 5900, "x11vnc")
+        except RuntimeError as error:
+            x11vnc_log.seek(0)
+            detail = x11vnc_log.read().strip()
+            if detail:
+                raise RuntimeError(f"{error} {detail}") from error
+            raise
+        finally:
+            x11vnc_log.close()
 
         websockify = subprocess.Popen(
             [
@@ -771,7 +807,7 @@ def generate_image_stream(payload: GenerateRequest):
                     if frame.run_js(verification_check_js):
                         yield sse_pack(
                             "error",
-                            "The image provider rejected browser verification. Try again later or use a provider-supported session."
+                            "The image provider rejected this browser session. Completing its challenge in the remote browser may help, but Railway traffic may still be unsupported. Use a provider-supported session if rejection continues."
                         )
                         return
                 except:
@@ -1074,7 +1110,7 @@ def generate_image_stream(payload: GenerateRequest):
                         if frame.run_js(verification_check_js):
                             yield sse_pack(
                                 "error",
-                                "The image provider rejected browser verification. Try again later or use a provider-supported session."
+                                "The image provider rejected this browser session. Completing its challenge in the remote browser may help, but Railway traffic may still be unsupported. Use a provider-supported session if rejection continues."
                             )
                             return
                     except:
