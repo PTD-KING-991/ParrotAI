@@ -1378,7 +1378,7 @@ app.mount("/static", StaticFiles(directory=static_dir), name="static")
 def read_root():
     index_file = os.path.join(static_dir, "index.html")
     if os.path.exists(index_file):
-        return FileResponse(index_file)
+        return FileResponse(index_file, headers={"Cache-Control": "no-store"})
     return HTMLResponse("<h2>Frontend static files not created yet. Phase 3 is pending.</h2>")
 
 if __name__ == "__main__":
